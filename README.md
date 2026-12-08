@@ -1,139 +1,123 @@
 # Water Meter
 
-RFID-authenticated dual-user water meter built on Arduino Uno. Each user scans their RFID card, holds a button to start metering, and watches real-time flow data on a 16×2 I2C LCD. When a user's consumption reaches the configured limit, both solenoid valves close automatically and a red LED lights up. Date/time is tracked by a DS1307 RTC; consumption is persisted to EEPROM across power cycles. An RS-485 (MAX485) output allows the meter to report to an upstream device.
+Arduino Uno firmware for an RFID-controlled water meter prototype. The system uses an MFRC522 reader to select one of two configured users, a push button to run a metering session, a 16×2 I2C LCD for feedback, and a DS1307 RTC for the idle-screen clock. Flow readings and per-user litre totals are shown during a session; totals are saved to EEPROM and the configured quota closes the solenoid valves.
 
-![Schematic](schematic/Water_Meter.jpg)
+> **Prototype status:** Both flow sensors share one pulse counter, and both valves are opened and closed together. The current firmware does not isolate a user's sensor/valve or independently attribute simultaneous flow. MAX485 direction control is configured, but no RS-485 messages are implemented. See [Known limitations](#known-limitations) before using or extending the project.
 
----
+![Water meter schematic](schematic/Water_Meter.jpg)
 
 ## Features
 
-- RFID card authentication (MFRC522) for 2 independent users
-- Per-user consumption tracking with configurable 100 L limit
-- Real-time flow rate display (YF-S201 or compatible sensor)
-- Automatic solenoid valve cut-off via 2-channel relay
-- Date and time display via DS1307 RTC
-- Consumption persisted to EEPROM (survives power cycles)
-- RS-485 output (MAX485) for upstream communication
-
----
+- Recognizes two RFID card UIDs configured in `include/config.h`.
+- Starts a metering session while the user holds the button.
+- Displays the active user's whole-litre usage and remaining quota.
+- Closes both valves and lights the red LED when the quota is reached.
+- Restores each user's saved whole-litre total from EEPROM after restart.
+- Shows the date and time from the DS1307 RTC when idle.
+- Prints debug output to the USB serial connection at 9600 baud.
 
 ## Hardware
 
-| Component               | Qty | Notes                               |
-|-------------------------|-----|-------------------------------------|
-| Arduino Uno             | 1   | ATmega328P, 5 V                     |
-| LCD 2×16 I2C            | 1   | I2C address 0x27                    |
-| MFRC522 RFID Module     | 1   | SPI interface                       |
-| DS1307 RTC Module       | 1   | I2C; requires CR2032 backup battery |
-| MAX485 Module           | 1   | RS-485 transceiver                  |
-| Water Flow Sensor       | 2   | YF-S201 or compatible, 5 V          |
-| 2-Channel Relay Module  | 1   | 5 V coil, active-LOW trigger        |
-| 12 V Solenoid Valve     | 2   | Normally-closed                     |
-| Red LED                 | 1   | Limit-reached indicator             |
-| 220 Ω resistor          | 1   | LED current limiter                 |
-| Push button             | 1   | Momentary, normally open            |
-| 12 V Power Supply       | 1   | Drives solenoid valves              |
+| Component | Qty | Notes |
+|---|---:|---|
+| Arduino Uno | 1 | ATmega328P, 5 V |
+| 16×2 LCD with I2C backpack | 1 | Configured address `0x27` |
+| MFRC522 RFID reader | 1 | SPI interface |
+| DS1307 RTC module | 1 | I2C; install a backup battery |
+| Water flow sensor | 2 | YF-S201 calibration default |
+| 2-channel relay module | 1 | Active-LOW inputs |
+| Normally-closed solenoid valve | 2 | 12 V; relay contacts must be rated for the load |
+| MAX485 transceiver | 1 | Not yet used for application data |
+| Red LED and 220 Ω resistor | 1 each | Limit indicator |
+| Momentary normally-open push button | 1 | Connect to ground when pressed |
+| Regulated 12 V supply | 1 | Sized for the valves and relay/load requirements |
 
----
+### Wiring / pinout
 
-## Wiring / Pinout
+| Signal | Arduino pin | Notes |
+|---|---|---|
+| Flow sensor 1 signal | D2 | `INPUT_PULLUP`, interrupt 0 |
+| Flow sensor 2 signal | D3 | `INPUT_PULLUP`, interrupt 1 |
+| MAX485 DE and `/RE` | D4 | Tie DE and `/RE` together; held HIGH (transmit mode) |
+| Relay channel 1 | D5 | Active-LOW; valve 1 |
+| Relay channel 2 | D6 | Active-LOW; valve 2 |
+| Red LED anode through 220 Ω | D7 | Cathode to GND |
+| Push button | D8 | `INPUT_PULLUP`; other terminal to GND |
+| MFRC522 RST | D9 | |
+| MFRC522 SDA / SS | D10 | SPI chip select (not I2C SDA) |
+| MFRC522 MOSI | D11 | SPI |
+| MFRC522 MISO | D12 | SPI |
+| MFRC522 SCK | D13 | SPI |
+| LCD and RTC SDA | A4 | Shared I2C bus |
+| LCD and RTC SCL | A5 | Shared I2C bus |
+| Flow sensor VCC | 5 V | Check the sensor's voltage requirements |
+| Valve supply | External 12 V | Do not power solenoids from the Uno's 5 V pin |
+| Ground | Common GND | Share ground between the Arduino and low-voltage supply as required by the driver |
 
-| Signal              | Arduino Pin | Notes                             |
-|---------------------|-------------|-----------------------------------|
-| Flow Sensor 1 OUT   | D2          | INT0, INPUT_PULLUP                |
-| Flow Sensor 2 OUT   | D3          | INT1, INPUT_PULLUP                |
-| MAX485 DE / RE      | D4          | Always HIGH (master transmit)     |
-| Relay CH1 (Valve 1) | D5          | Active-LOW                        |
-| Relay CH2 (Valve 2) | D6          | Active-LOW                        |
-| Red LED (+ 220 Ω)   | D7          | Cathode to GND                    |
-| Button              | D8          | INPUT_PULLUP; other terminal GND  |
-| RFID RST            | D9          |                                   |
-| RFID SDA / CS       | D10         | SPI chip-select                   |
-| RFID MOSI           | D11         | SPI                               |
-| RFID MISO           | D12         | SPI                               |
-| RFID SCK            | D13         | SPI                               |
-| LCD SDA / RTC SDA   | A4          | Shared I2C bus                    |
-| LCD SCL / RTC SCL   | A5          | Shared I2C bus                    |
-| Flow Sensor VCC     | 5 V         |                                   |
-| Solenoid Valve VCC  | 12 V        | From external 12 V supply         |
-| GND                 | GND         | Common ground                     |
+Use an appropriately rated driver/relay and protected supply for inductive loads. Keep water connections isolated from electronics, use a suitable enclosure, and test the system without pressurized water before operation.
 
----
+## Build and upload
 
-## Software Dependencies
+Install [PlatformIO Core](https://docs.platformio.org/en/latest/core/installation/index.html) or the PlatformIO IDE extension for VS Code, then open this repository.
 
-| Library           | Version  | Purpose              |
-|-------------------|----------|----------------------|
-| LiquidCrystal_I2C | ^1.1.4   | I2C LCD driver       |
-| MFRC522           | ^1.4.11  | RFID card reader     |
-| RTClib            | ^2.1.4   | DS1307 RTC driver    |
-
-These are declared in `platformio.ini` and downloaded automatically on first build.
-
----
-
-## Build & Upload
-
-```bash
-# Build firmware
+```sh
+# Resolve libraries and compile for the Arduino Uno
 pio run
 
-# Upload to Arduino Uno
+# Upload over USB (select/configure the upload port if needed)
 pio run --target upload
 
-# Open serial monitor (9600 baud)
+# Read firmware debug output
 pio device monitor --baud 9600
 ```
 
----
+The project dependencies are declared in `platformio.ini` and PlatformIO installs them automatically.
 
-## Usage
+## First-time setup and operation
 
-1. Wire the hardware according to the pinout table above.
-2. Open the project in VS Code with the PlatformIO extension installed.
-3. Build and upload the firmware (`pio run --target upload`).
-4. On power-up the LCD shows **Welcome!** for 3 s, then switches to the live date/time.
-5. **Scan a registered RFID card** (User 1: `C1 57 39 1D` · User 2: `B8 D9 80 33`).
-6. **Press and hold the button** (D8) to open the valves and start metering.
-7. The LCD shows consumed litres and remaining quota, updated every second.
-8. When the quota (100 L default) is reached, both valves close and the red LED turns on.
-9. **Release the button** to end the session; scan a card again to start a new one.
+1. Assemble and check the wiring against the pinout. Keep the 12 V valve supply disconnected for the first firmware test.
+2. Set the two authorized card UIDs in `UID_USER1` and `UID_USER2` in `include/config.h`. Keep the uppercase, space-separated hexadecimal format, for example `"01 A2 B3 C4"`.
+3. If needed, set the quota by changing `CONSUMPTION_LIMIT` in `include/config.h` (litres).
+4. Set the RTC once if its time is not correct: uncomment one `_rtc.adjust(...)` line in `src/rtc.cpp`, build and upload, then comment the line again and upload once more. Leaving it enabled resets the clock to the compile/manual time on every startup.
+5. Build and upload the firmware. At startup the LCD shows `Welcome!` for three seconds, then displays date and time.
+6. Scan a configured card, then press and hold the button to open both valves and begin metering.
+7. The LCD shows whole litres used and remaining. Reaching the quota closes both valves and turns on the red LED.
+8. Release the button to end the session. Scan a card again to begin another session.
 
-> **Register new cards:** update `UID_USER1` / `UID_USER2` in `include/config.h`.
-> **Change the quota:** update `CONSUMPTION_LIMIT` in `include/config.h`.
-> **Set the RTC time:** uncomment the `_rtc.adjust(...)` line in `src/rtc.cpp`, upload once, then comment it out again.
+Consumption is stored in whole litres at EEPROM addresses configured in `include/config.h`; writes occur during a metering session, approximately once per measurement interval. Saved totals persist across power cycles.
 
----
+## Known limitations
 
-## File Structure
+- The two flow sensor interrupt handlers increment the same pulse counter. Flow from either sensor is therefore combined into whichever user's session is active.
+- Both relays are controlled together; this firmware cannot open one user's valve independently of the other.
+- D4 only places the MAX485 in transmit mode. The firmware does not currently send a defined RS-485 protocol or payload.
+- RFID UID matching is a simple allow-list, not secure authentication. Do not rely on it as the sole access control for valuable or safety-critical installations.
+- RTC initialization does not report a missing or invalid RTC to the user; verify the displayed time during setup.
 
-```
+## Project layout
+
+```text
 Water_Meter/
 ├── platformio.ini
-├── README.md
-├── photos/                  ← add device photos here
-│   └── .gitkeep
-├── schematic/               ← add schematic files here
-│   └── .gitkeep
 ├── include/
-│   ├── config.h             ← pin assignments, UIDs, constants
+│   ├── config.h          # Pins, card UIDs, quota and constants
+│   ├── flow_sensor.h
 │   ├── lcd_display.h
 │   ├── rfid.h
 │   ├── rtc.h
-│   ├── valve.h
-│   └── flow_sensor.h
-└── src/
-    ├── main.cpp             ← setup() / loop() orchestration only
-    ├── lcd_display.cpp      ← 16×2 I2C LCD
-    ├── rfid.cpp             ← MFRC522 RFID reader
-    ├── rtc.cpp              ← DS1307 real-time clock
-    ├── valve.cpp            ← relay + solenoid valves + LED
-    └── flow_sensor.cpp      ← pulse ISR, flow math, session management
+│   └── valve.h
+├── src/
+│   ├── main.cpp          # Setup and main loop
+│   ├── flow_sensor.cpp   # Pulse counting, usage and EEPROM
+│   ├── lcd_display.cpp
+│   ├── rfid.cpp
+│   ├── rtc.cpp
+│   └── valve.cpp
+├── photos/               # Project photos
+└── schematic/
+    └── Water_Meter.jpg
 ```
-
----
 
 ## License
 
-MIT © 2026
+This project is distributed under the MIT License; see [LICENSE](LICENSE).
