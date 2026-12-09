@@ -1,10 +1,12 @@
 # Water Meter
 
-Arduino Uno firmware for an RFID-controlled water meter prototype. The system uses an MFRC522 reader to select one of two configured users, a push button to run a metering session, a 16×2 I2C LCD for feedback, and a DS1307 RTC for the idle-screen clock. Flow readings and per-user litre totals are shown during a session; totals are saved to EEPROM and the configured quota closes the solenoid valves.
+Arduino Uno firmware for an RFID-controlled water meter prototype. An MFRC522 reader identifies one of two configured users. While the button is held, the firmware measures flow, displays the user's whole-litre usage and remaining quota, and closes both solenoid valves when the quota is reached. Usage totals are stored in EEPROM; the idle screen shows the date and time from a DS1307 RTC.
 
 > **Prototype status:** Both flow sensors share one pulse counter, and both valves are opened and closed together. The current firmware does not isolate a user's sensor/valve or independently attribute simultaneous flow. MAX485 direction control is configured, but no RS-485 messages are implemented. See [Known limitations](#known-limitations) before using or extending the project.
 
 ![Water meter schematic](schematic/Water_Meter.jpg)
+
+> **Safety:** This is a prototype, not a certified water-meter or safety-control system. Use a properly rated relay/driver and power supply, keep water away from exposed electronics, and verify valve operation without pressurized water before connecting the water supply.
 
 ## Features
 
@@ -22,7 +24,7 @@ Arduino Uno firmware for an RFID-controlled water meter prototype. The system us
 |---|---:|---|
 | Arduino Uno | 1 | ATmega328P, 5 V |
 | 16×2 LCD with I2C backpack | 1 | Configured address `0x27` |
-| MFRC522 RFID reader | 1 | SPI interface |
+| MFRC522 RFID reader | 1 | SPI interface; power from 3.3 V, not 5 V |
 | DS1307 RTC module | 1 | I2C; install a backup battery |
 | Water flow sensor | 2 | YF-S201 calibration default |
 | 2-channel relay module | 1 | Active-LOW inputs |
@@ -54,7 +56,7 @@ Arduino Uno firmware for an RFID-controlled water meter prototype. The system us
 | Valve supply | External 12 V | Do not power solenoids from the Uno's 5 V pin |
 | Ground | Common GND | Share ground between the Arduino and low-voltage supply as required by the driver |
 
-Use an appropriately rated driver/relay and protected supply for inductive loads. Keep water connections isolated from electronics, use a suitable enclosure, and test the system without pressurized water before operation.
+The MFRC522 is a 3.3 V device; do not connect its VCC pin to the Uno's 5 V rail. Use an appropriately rated driver/relay and protected supply for inductive loads. Keep water connections isolated from electronics, use a suitable enclosure, and test the system without pressurized water before operation.
 
 ## Build and upload
 
@@ -86,6 +88,16 @@ The project dependencies are declared in `platformio.ini` and PlatformIO install
 
 Consumption is stored in whole litres at EEPROM addresses configured in `include/config.h`; writes occur during a metering session, approximately once per measurement interval. Saved totals persist across power cycles.
 
+## Troubleshooting
+
+| Symptom | Checks |
+|---|---|
+| LCD is blank or unreadable | Confirm the I2C wiring and `LCD_I2C_ADDR` (`0x27` by default); adjust the LCD backpack contrast potentiometer. |
+| RFID cards are not recognized | Confirm the reader is powered at 3.3 V, check SPI wiring and the `UID_USER1` / `UID_USER2` values, and inspect the serial monitor at 9600 baud. |
+| RTC date or time is incorrect | Check the RTC battery and I2C wiring. Set the clock once using the instructions above, then disable the adjustment call. |
+| Flow totals do not change | Check sensor power, signal wiring to D2/D3, and the sensor calibration factor. The default factor is intended for a YF-S201 and may need calibration for the actual sensor and installation. |
+| Valves do not operate as expected | Check the active-LOW relay wiring, external valve supply, and common ground. Both valves are controlled together by this firmware. |
+
 ## Known limitations
 
 - The two flow sensor interrupt handlers increment the same pulse counter. Flow from either sensor is therefore combined into whichever user's session is active.
@@ -113,7 +125,6 @@ Water_Meter/
 │   ├── rfid.cpp
 │   ├── rtc.cpp
 │   └── valve.cpp
-├── photos/               # Project photos
 └── schematic/
     └── Water_Meter.jpg
 ```
