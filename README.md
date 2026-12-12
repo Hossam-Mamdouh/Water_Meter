@@ -1,5 +1,7 @@
 # Water Meter
 
+[![PlatformIO CI](https://github.com/Hossam-Mamdouh/Water_Meter/actions/workflows/ci.yml/badge.svg)](https://github.com/Hossam-Mamdouh/Water_Meter/actions/workflows/ci.yml)
+
 Arduino Uno firmware for an RFID-controlled water meter prototype. An MFRC522 reader identifies one of two configured users. While the button is held, the firmware measures flow, displays the user's whole-litre usage and remaining quota, and closes both solenoid valves when the quota is reached. Usage totals are stored in EEPROM; the idle screen shows the date and time from a DS1307 RTC.
 
 > **Prototype status:** Both flow sensors share one pulse counter, and both valves are opened and closed together. The current firmware does not isolate a user's sensor/valve or independently attribute simultaneous flow. MAX485 direction control is configured, but no RS-485 messages are implemented. See [Known limitations](#known-limitations) before using or extending the project.
@@ -74,6 +76,19 @@ pio device monitor --baud 9600
 ```
 
 The project dependencies are declared in `platformio.ini` and PlatformIO installs them automatically.
+
+### CI and releases
+
+Every push and pull request runs the firmware build through GitHub Actions. A build artifact containing `firmware.hex` and `firmware.elf` is retained for completed CI runs.
+
+To publish a firmware release, create and push a version tag:
+
+```sh
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+The release workflow builds the Uno firmware and attaches the HEX, ELF, and SHA-256 checksum files to the GitHub release.
 
 ## First-time setup and operation
 
